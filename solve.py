@@ -23,9 +23,6 @@ import tempfile
 import time
 from collections import Counter, defaultdict
 
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
-os.environ.setdefault("VLLM_NO_USAGE_STATS", "1")
-
 MAX_NEW_TOKENS = 1024  # rule: per generation call
 PARAM_LIMIT = 2_000_000_000
 # Same prompt as in train_sft.py (and as in the starter kit).
@@ -226,6 +223,9 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     t0 = time.time()
+    # Set here, not at import: the training scripts import this file and must be able to download the base model.
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    os.environ.setdefault("VLLM_NO_USAGE_STATS", "1")
     os.makedirs(a.output_dir, exist_ok=True)
 
     base, adapter = os.path.join(a.weights_dir, "base"), os.path.join(a.weights_dir, "adapter")
