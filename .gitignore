@@ -1,0 +1,11 @@
+__pycache__/
+.pytest_cache/
+.venv/
+kit/
+runs/
+scratch/
+weights/
+out/
+data/generated/proxy.jsonl
+*.safetensors
+.DS_Store

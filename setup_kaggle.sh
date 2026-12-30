@@ -1,0 +1,17 @@
+#!/bin/bash
+# Builds one environment with the organisers' library versions, separate from Kaggle's own packages.
+# Usage: bash setup_kaggle.sh /kaggle/tmp/env
+set -euo pipefail
+ENV=${1:-/kaggle/tmp/env}
+pip install -q uv
+uv venv -q --python 3.12 "$ENV"
+export VIRTUAL_ENV=$ENV
+CUDA=$(nvidia-smi | sed -n 's/.*CUDA Version: *\([0-9]*\)\..*/\1/p')
+echo "driver supports CUDA ${CUDA:-unknown}"
+if [ "${CUDA:-0}" -ge 13 ]; then
+  uv pip install -q vllm==0.32.0 transformers==5.19.0 peft==0.22.0 accelerate
+else  # older driver: vLLM 0.32.0 is the last release with CUDA 12.9 builds
+  uv pip install -q vllm==0.32.0 transformers==5.19.0 peft==0.22.0 accelerate \
+    --extra-index-url https://wheels.vllm.ai/0.32.0/cu129 --torch-backend=cu129
+fi
+"$ENV/bin/python" -c "import torch, vllm; assert torch.cuda.is_available(); print('torch', torch.__version__, 'vllm', vllm.__version__, torch.cuda.device_count(), 'GPU(s)', torch.cuda.get_device_name(0))"

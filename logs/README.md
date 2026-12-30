@@ -1,0 +1,1 @@
+Copy `runs/logs/` here after the training run that produces the submitted weights. It contains, for each stage, `train_config.json`, `log_history.jsonl` (loss and learning rate) and `run_summary.json` (GPUs, GPU hours, hashes), plus `self_improve.json`, `summary.csv` and `final_weights.json`.

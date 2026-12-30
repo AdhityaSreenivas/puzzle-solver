@@ -1,0 +1,169 @@
+"""LoRA fine-tuning, developed from the starter kit's train_sft.py (plain transformers + peft).
+
+    torchrun --nproc_per_node 2 train_sft.py --config configs/stage1.json      # Kaggle T4 x2
+    python train_sft.py --config configs/stage1.json                           # one GPU
+
+Changes from the kit: several weighted data files, multi-GPU, length-grouped batches, checkpoints
+and resume, over-long examples are dropped instead of cut. It writes <out>/adapter and <out>/logs.
+Command-line options override the config file.
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import gzip
+import json
+import os
+import platform
+import random
+import sys
+import time
+
+import torch
+import transformers
+from peft import LoraConfig, get_peft_model
+from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer, TrainingArguments
+
+from solve import MAX_NEW_TOKENS, build_prompt, sha256  # one prompt definition for training and inference
+
+DEFAULTS = dict(model="Qwen/Qwen3-1.7B", data=["kit/data/train.jsonl:8000"], out="runs/stage1", epochs=1.0, lr=2e-4, rank=32,
+                max_len=1536, micro_bs=8, grad_accum=2, seed=0, bf16=False, save_steps=500, resume=False, warmup=0.03, max_steps=-1)
+
+
+def read_rows(path):
+    with (gzip.open if path.endswith(".gz") else open)(path, "rt", encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def load_mix(specs, seed):
+    """'path:n' takes n random rows of a file; 'path' takes all of them."""
+    rows, used = [], []
+    for spec in specs:
+        path, _, n = spec.partition(":")
+        part = read_rows(path)
+        random.Random(seed).shuffle(part)
+        part = part[: int(n)] if n else part
+        rows += part
+        used.append({"path": path, "rows_used": len(part), "sha256": sha256(path)})
+    random.Random(seed + 1).shuffle(rows)
+    return rows, used
+
+
+def encode(tok, rows, max_len):
+    out, dropped = [], 0
+    for r in rows:
+        p = tok(build_prompt(tok, r["question"]), add_special_tokens=False)["input_ids"]
+        a = tok(r["solution"].rstrip() + tok.eos_token, add_special_tokens=False)["input_ids"]
+        if len(p) + len(a) > max_len or len(a) > MAX_NEW_TOKENS:  # never teach an answer that cannot be generated
+            dropped += 1
+            continue
+        out.append({"input_ids": p + a, "labels": [-100] * len(p) + a, "length": len(p) + len(a)})
+    return out, dropped
+
+
+class Rows(torch.utils.data.Dataset):
+    def __init__(self, rows):
+        self.rows = rows
+
+    def __len__(self):
+        return len(self.rows)
+
+    def __getitem__(self, i):
+        return self.rows[i]
+
+
+def make_collate(pad):
+    def collate(batch):
+        m = max(len(b["input_ids"]) for b in batch)
+        fill = lambda key, v: torch.tensor([b[key] + [v] * (m - len(b[key])) for b in batch])
+        return {"input_ids": fill("input_ids", pad), "labels": fill("labels", -100),
+                "attention_mask": torch.tensor([[1] * len(b["input_ids"]) + [0] * (m - len(b["input_ids"])) for b in batch])}
+    return collate
+
+
+def write_logs(out, cfg, trainer, wall, extra):
+    """The logs/ folder the rules ask for: configuration, loss and learning rate, hardware, GPU hours, hashes."""
+    logs = os.path.join(out, "logs")
+    os.makedirs(logs, exist_ok=True)
+    versions = {"python": platform.python_version(), "torch": torch.__version__, "transformers": transformers.__version__}
+    for mod in ("peft", "accelerate"):
+        versions[mod] = __import__(mod).__version__
+    args = {k: v if isinstance(v, (int, float, str, bool, type(None))) else str(v) for k, v in trainer.args.to_dict().items()}
+    with open(os.path.join(logs, "train_config.json"), "w") as f:
+        json.dump({"command": " ".join(sys.argv), "config": cfg, "versions": versions, "trainer_args": args}, f, indent=1)
+    with open(os.path.join(logs, "log_history.jsonl"), "w") as f:
+        f.writelines(json.dumps(r) + "\n" for r in trainer.state.log_history)
+    n_gpu = trainer.args.world_size if torch.cuda.is_available() else 0
+    weights = sorted(glob.glob(os.path.join(out, "adapter", "*.safetensors")))
+    with open(os.path.join(logs, "run_summary.json"), "w") as f:
+        json.dump({"gpus": [torch.cuda.get_device_name(i) for i in range(n_gpu)], "wall_seconds": round(wall),
+                   "gpu_hours": round(wall / 3600 * n_gpu, 3), "global_steps": trainer.state.global_step,
+                   "adapter_sha256": {os.path.basename(p): sha256(p) for p in weights}, **extra}, f, indent=1)
+
+
+def parse():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config")
+    for k, v in DEFAULTS.items():
+        flag = "--" + k.replace("_", "-")
+        if isinstance(v, bool):
+            ap.add_argument(flag, action="store_true", default=None)
+        else:
+            ap.add_argument(flag, type=str if k == "data" else type(v), nargs="+" if k == "data" else None)
+    a = vars(ap.parse_args())
+    path = a.pop("config")
+    cfg = {**DEFAULTS, **(json.load(open(path)) if path else {}), **{k: v for k, v in a.items() if v is not None}}
+    unknown = set(cfg) - set(DEFAULTS)
+    if unknown:
+        raise SystemExit(f"unknown options in {path}: {sorted(unknown)}")
+    return cfg
+
+
+def main():
+    cfg, t0 = parse(), time.time()
+    rank = int(os.environ.get("LOCAL_RANK", 0))
+    tok = AutoTokenizer.from_pretrained(cfg["model"])
+    if tok.pad_token is None:
+        tok.pad_token = tok.eos_token
+    raw, files = load_mix(cfg["data"], cfg["seed"])
+    rows, dropped = encode(tok, raw, cfg["max_len"])
+    stats = {"examples": len(rows), "dropped_too_long": dropped, "tokens": sum(r["length"] for r in rows), "files": files}
+    if rank == 0:
+        print(json.dumps(stats, indent=1), flush=True)
+
+    cuda = torch.cuda.is_available()
+    dtype = torch.float32 if not cuda else torch.bfloat16 if cfg["bf16"] else torch.float16
+    torch.manual_seed(cfg["seed"])
+    model = AutoModelForCausalLM.from_pretrained(cfg["model"], dtype=dtype, device_map={"": rank} if cuda else None)
+    model.config.use_cache = False
+    model.enable_input_require_grads()
+    model = get_peft_model(model, LoraConfig(
+        r=cfg["rank"], lora_alpha=2 * cfg["rank"], lora_dropout=0.0, task_type="CAUSAL_LM",
+        target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]))
+    for p in model.parameters():
+        if p.requires_grad:
+            p.data = p.data.float()  # full-precision LoRA weights under fp16 autocast
+    if rank == 0:
+        model.print_trainable_parameters()
+
+    targs = TrainingArguments(
+        output_dir=os.path.join(cfg["out"], "ckpt"), per_device_train_batch_size=cfg["micro_bs"],
+        gradient_accumulation_steps=cfg["grad_accum"], learning_rate=cfg["lr"], num_train_epochs=cfg["epochs"], max_steps=cfg["max_steps"],
+        lr_scheduler_type="cosine", warmup_steps=cfg["warmup"], logging_steps=10, save_steps=cfg["save_steps"], save_total_limit=1,
+        fp16=cuda and not cfg["bf16"], bf16=cuda and cfg["bf16"], use_cpu=not cuda, seed=cfg["seed"], data_seed=cfg["seed"],
+        train_sampling_strategy="group_by_length", length_column_name="length", gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={"use_reentrant": False}, ddp_find_unused_parameters=False,
+        report_to=[], remove_unused_columns=False)
+    trainer = Trainer(model=model, args=targs, train_dataset=Rows(rows), data_collator=make_collate(tok.pad_token_id))
+    has_ckpt = bool(glob.glob(os.path.join(cfg["out"], "ckpt", "checkpoint-*")))
+    result = trainer.train(resume_from_checkpoint=True if cfg["resume"] and has_ckpt else None)
+    if trainer.is_world_process_zero():
+        out = os.path.join(cfg["out"], "adapter")
+        trainer.accelerator.unwrap_model(model).save_pretrained(out)
+        tok.save_pretrained(out)
+        write_logs(cfg["out"], cfg, trainer, time.time() - t0, {"train_loss": result.training_loss, "data": stats, "resumed": cfg["resume"] and has_ckpt})
+        print("adapter and logs written to", cfg["out"], flush=True)
+
+
+if __name__ == "__main__":
+    main()
