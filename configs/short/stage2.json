@@ -1,0 +1,15 @@
+{
+ "model": "runs/stage1/merged",
+ "data": [
+  "data/self/round1.jsonl.gz",
+  "kit/data/train.jsonl:800"
+ ],
+ "out": "runs/stage2",
+ "lr": 5e-05,
+ "seed": 1,
+ "epochs": 1.0,
+ "rank": 32,
+ "micro_bs": 8,
+ "global_batch": 32,
+ "save_steps": 75
+}

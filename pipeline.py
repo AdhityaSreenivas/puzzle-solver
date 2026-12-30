@@ -22,7 +22,11 @@ from solve import sha256, weight_files
 from train_sft import read_rows
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-SCALES = (0.6, 0.8, 1.0)
+# full: the intended run. short: about a quarter of the training data, for one free T4.
+PROFILES = {
+    "full": {"practice": 0, "scales": (0.6, 0.8, 1.0), "proxy_every": 1},
+    "short": {"practice": 2500, "scales": (0.8, 1.0), "proxy_every": 2},
+}
 HARD, EXTRA, KIT = "data/generated/hard.jsonl.gz", "data/generated/extra.jsonl.gz", "kit/data/train.jsonl"
 # Equal budget of 8,000 examples each, so the rows differ only in where the examples come from.
 ABLATIONS = {
@@ -36,13 +40,20 @@ ABLATIONS = {
 class Pipeline:
     def __init__(self, a):
         self.a = a
+        self.prof = PROFILES[a.profile]
         self.results = os.path.join(a.out, "results")
         os.makedirs(self.results, exist_ok=True)
         os.makedirs(a.scratch, exist_ok=True)
+        mark = os.path.join(a.out, "profile.txt")
+        if os.path.exists(mark) and open(mark).read() != a.profile:
+            raise SystemExit(f"{a.out} holds a '{open(mark).read()}' run; use another --out for '{a.profile}'")
+        with open(mark, "w") as f:
+            f.write(a.profile)
         self.proxy = os.path.join(a.scratch, "proxy.jsonl")
         self.inputs = os.path.join(a.scratch, "proxy_inputs.jsonl")
         self.sh("build_data.py", "--proxy-only")
         rows = read_rows("data/generated/proxy.jsonl")
+        rows = rows[:: self.prof["proxy_every"]]
         if a.limit:
             rows = rows[:: max(1, len(rows) // a.limit)]
         with open(self.proxy, "w") as f, open(self.inputs, "w") as g:
@@ -115,7 +126,7 @@ class Pipeline:
         self.score("0_zero_shot", self.zero_shot())
 
     def stage1(self):
-        run = self.train("stage1", "--config", "configs/stage1.json", "--model", self.a.base, *self.a.train_args)
+        run = self.train("stage1", "--config", f"configs/{self.a.profile}/stage1.json", "--model", self.a.base, *self.a.train_args)
         self.score("1_stage1", self.merged("stage1", self.a.base, run))
         return run
 
@@ -123,23 +134,24 @@ class Pipeline:
         out = os.path.join(self.a.out, "self", "round1.jsonl.gz")
         if not os.path.exists(out + ".stats.json"):
             model = self.merged("stage1", self.a.base, os.path.join(self.a.out, "stage1"))
-            limit = ["--limit", self.a.limit] if self.a.limit else []
+            n = self.a.limit or self.prof["practice"]
+            limit = ["--limit", n] if n else []
             self.sh("self_improve.py", "--weights", os.path.join(model, "base"), "--data", "data/generated/practice.jsonl.gz", "--out", out,
                     "--engine", self.a.engine, "--max-len", self.a.max_len, *limit)
         return out
 
     def stage2(self):
         base = os.path.join(self.merged("stage1", self.a.base, os.path.join(self.a.out, "stage1")), "base")
-        run = self.train("stage2", "--config", "configs/stage2.json", "--model", base, *self.a.train_args,
-                         "--data", self.self(), f"{KIT}:{self.a.limit or 4000}")
-        self.score("2_stage2", self.merged("stage2", base, run))
+        cfg = json.load(open(os.path.join(ROOT, "configs", self.a.profile, "stage2.json")))
+        run = self.train("stage2", "--config", f"configs/{self.a.profile}/stage2.json", "--model", base, *self.a.train_args,
+                         "--data", self.self(), *(d for d in cfg["data"] if d.startswith("kit/")))
         return run
 
     def final(self):
         """Pick the adapter scale on the proxy set, then package weights and logs."""
         base = os.path.join(self.merged("stage1", self.a.base, os.path.join(self.a.out, "stage1")), "base")
         run = os.path.join(self.a.out, "stage2")
-        best = max(SCALES, key=lambda s: self.score(f"3_scale_{s}", self.merged(f"scale_{s}", base, run, s)))
+        best = max(self.prof["scales"], key=lambda s: self.score(f"3_scale_{s}", self.merged(f"scale_{s}", base, run, s)))
         chosen = self.merged(f"scale_{best}", base, run, best)
         self.score("4_final_voting", chosen, greedy=False)
         dst = os.path.join(self.a.out, "weights", "base")
@@ -148,11 +160,14 @@ class Pipeline:
         for stage in ("stage1", "stage2"):
             shutil.copytree(os.path.join(self.a.out, stage, "logs"), os.path.join(logs, stage), dirs_exist_ok=True)
         shutil.copy(os.path.join(self.a.out, "self", "round1.jsonl.gz.stats.json"), os.path.join(logs, "self_improve.json"))
+        shutil.copy(os.path.join(self.a.out, "self", "round1.jsonl.gz"), os.path.join(logs, "self_round1.jsonl.gz"))  # generated training data
         shutil.copy(os.path.join(self.results, "summary.csv"), logs)
         hours = [json.load(open(os.path.join(logs, s, "run_summary.json")))["gpu_hours"] for s in ("stage1", "stage2")]
         info = json.load(open(os.path.join(dst, "merge_info.json")))
+        if any(sha256(os.path.join(dst, name)) != h for name, h in info["sha256"].items()):
+            raise SystemExit(f"{dst} was not copied correctly; run the 'final' step again")
         with open(os.path.join(logs, "final_weights.json"), "w") as f:
-            json.dump({"base_model": self.a.base, "stage2_scale": best, "n_params": info["n_params"], "training_gpu_hours": hours,
+            json.dump({"base_model": self.a.base, "profile": self.a.profile, "stage2_scale": best, "n_params": info["n_params"], "training_gpu_hours": hours,
                        "sha256": {os.path.relpath(p, os.path.dirname(dst)): sha256(p) for p in weight_files(dst)}}, f, indent=1)
         print(open(os.path.join(logs, "final_weights.json")).read())
 
@@ -168,6 +183,7 @@ class Pipeline:
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--steps", required=True, help="comma-separated: baseline, stage1, self, stage2, final, ablations")
+    ap.add_argument("--profile", choices=sorted(PROFILES), default="full")
     ap.add_argument("--base", default="Qwen/Qwen3-1.7B", help="model name or local folder")
     ap.add_argument("--out", default="runs")
     ap.add_argument("--scratch", default="scratch")

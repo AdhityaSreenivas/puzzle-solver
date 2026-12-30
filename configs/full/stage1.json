@@ -1,0 +1,16 @@
+{
+ "model": "Qwen/Qwen3-1.7B",
+ "data": [
+  "kit/data/train.jsonl:10000",
+  "data/generated/hard.jsonl.gz",
+  "data/generated/extra.jsonl.gz"
+ ],
+ "out": "runs/stage1",
+ "lr": 0.0002,
+ "seed": 0,
+ "epochs": 1.0,
+ "rank": 32,
+ "micro_bs": 8,
+ "global_batch": 32,
+ "save_steps": 150
+}

@@ -26,7 +26,7 @@ pip install -r requirements.txt        # GPU machine: training and inference
 # or: pip install -r requirements-dev.txt   # no GPU: tests only, slow transformers engine
 ```
 
-Training also needs `accelerate` (`pip install accelerate`; included in `requirements-dev.txt` and `setup_kaggle.sh`). Copy the starter kit's `data/` folder to `kit/data/`. It belongs to the organisers, so it is not included here.
+Training also needs `accelerate` (`pip install accelerate`; included in `requirements-dev.txt` and `setup_gpu.sh`). Copy the starter kit's `data/` folder to `kit/data/`. It belongs to the organisers, so it is not included here.
 
 ## Run the solver
 
@@ -41,12 +41,16 @@ python validate.py out/predictions.csv test_inputs.jsonl out/generations.jsonl
 
 On Kaggle, with **GPU T4 x2**: upload this folder (with `kit/data/`) as a private dataset, attach the model *Qwen 3 → transformers → 1.7b*, import [`notebooks/kaggle_train.ipynb`](notebooks/kaggle_train.ipynb), and choose Save & Run All. It starts with a smoke test. Set `RUN = "ablations"` in the first cell of a second copy to fill the ablation table. Interrupted runs can be continued in a new session.
 
+On Google Colab with one GPU: import [`notebooks/colab_train.ipynb`](notebooks/colab_train.ipynb) and run all cells. Progress is saved to Google Drive, so after a disconnect the same cells continue from the last checkpoint.
+
 On any GPU machine:
 
 ```bash
 python pipeline.py --steps baseline,stage1,self,stage2,final
 python pipeline.py --steps ablations
 ```
+
+There are two profiles. `full` is the default. `--profile short` uses 12,000 stage 1 examples and 2,500 practice puzzles, for a single free T4. Both use the same code, learning rates and an effective batch of 32 on one or two GPUs. `logs/final_weights.json` records which profile produced the weights. The table below shows `full`.
 
 | Step | What it does | Data |
 |---|---|---|
@@ -55,9 +59,9 @@ python pipeline.py --steps ablations
 | `stage2` | Second LoRA stage at a lower learning rate | Verified attempts and 4,000 kit puzzles |
 | `final` | Chooses the merge scale, scores with voting, writes weights and logs | Local test set |
 
-From the kit's timing (2,000 examples in 15–20 minutes on one GPU), stage 1 should take roughly 3.5–4.5 hours on two T4s. This is an estimate, not a measurement.
+From the kit's timing (2,000 examples in 15–20 minutes on one GPU), stage 1 of `full` should take roughly 3.5–4.5 hours on two T4s, or 6.5–9 hours on one. This is an estimate, not a measurement.
 
-The results are `runs/weights/base/` (weights), `runs/logs/` (configuration, loss and learning-rate log, hardware, GPU hours, SHA-256 hashes) and `runs/results/summary.csv`. Copy `runs/logs/` to `logs/` before submitting.
+The results are `runs/weights/base/` (weights), `runs/logs/` (configuration, loss and learning-rate log, hardware, GPU hours, SHA-256 hashes, and the self-generated training data) and `runs/results/summary.csv`. Copy `runs/logs/` to `logs/` before submitting.
 
 ## Data
 
@@ -73,7 +77,7 @@ The local test set has the hidden test's structure: *seen* (kit dev puzzles), *h
 | `train_sft.py`, `merge.py`, `self_improve.py`, `pipeline.py` | Training |
 | `build_data.py`, `puzzlegen/` | Data generation: 29 puzzle families |
 | `evaluate.py`, `validate.py` | The organisers' scorer and validator, unchanged |
-| `configs/`, `notebooks/` | Hyperparameters, Kaggle notebook |
+| `configs/`, `notebooks/` | Hyperparameters, Kaggle and Colab notebooks |
 | `tests/` | `python -m pytest` (about 1 minute, no GPU) |
 | `report/` | Technical report draft |
 

@@ -43,7 +43,7 @@ def work(tmp_path_factory):
     (d / "in.jsonl").write_text("".join(json.dumps({"id": r["id"], "question": r["question"]}) + "\n" for r in rows[:6]))
     (d / "gold.jsonl").write_text("".join(json.dumps({**r, "split": "seen"}) + "\n" for r in rows[:6]))
     run("-m", "torch.distributed.run", "--nproc_per_node", 2, "--master_port", 29533, "train_sft.py", "--model", d / "tiny", "--data", f"{d}/train.jsonl:40",
-        "--out", d / "run", "--micro-bs", 4, "--grad-accum", 1, "--epochs", 2, "--rank", 4)
+        "--out", d / "run", "--micro-bs", 4, "--global-batch", 8, "--epochs", 2, "--rank", 4)
     run("merge.py", "--base", d / "tiny", "--adapter", d / "run/adapter", "--out", d / "weights/base")
     return d
 
@@ -97,3 +97,30 @@ def test_self_improve(work):
         "--max-len", 64, "--out", work / "self.jsonl.gz")
     s = json.loads((work / "self.jsonl.gz.stats.json").read_text())
     assert s["puzzles"] == 4 and s["kept"] >= 1
+
+
+def test_interrupted_run_resumes_to_the_same_weights(work):
+    """Stop after a checkpoint, damage a newer one, resume, and compare with an uninterrupted run."""
+    from safetensors.torch import load_file
+    base = ["train_sft.py", "--model", work / "tiny", "--data", f"{work}/train.jsonl:48", "--micro-bs", 4, "--global-batch", 8, "--rank", 4, "--save-steps", 2]
+    run(*base, "--out", work / "whole")
+    run(*base, "--out", work / "cut")
+    ck = work / "cut/ckpt"
+    names = sorted(p.name for p in ck.iterdir())
+    assert names == ["checkpoint-4", "checkpoint-6"]
+    (ck / "checkpoint-6/optimizer.pt").write_bytes(b"torn")
+    log = run(*base, "--out", work / "cut", "--resume")
+    assert "skipping damaged checkpoint" in log and "continuing from" in log and "checkpoint-4" in log
+    a, b = (load_file(str(work / d / "adapter/adapter_model.safetensors")) for d in ("whole", "cut"))
+    assert all((a[k] - b[k]).abs().max() < 1e-6 for k in a)
+    assert len(json.loads((work / "cut/logs/run_summary.json").read_text())["sessions"]) == 2
+
+
+def test_self_improve_continues(work):
+    rows = [json.loads(x) for x in (work / "train.jsonl").read_text().splitlines()][:4]
+    part = work / "again.jsonl.gz.part.jsonl"
+    part.write_text(json.dumps({"id": rows[0]["id"], "texts": [rows[0]["solution"], "ANSWER: wrong"]}) + '\n{"id": "cut o')
+    run("self_improve.py", "--weights", work / "weights/base", "--data", work / "train.jsonl", "--limit", 4, "--samples", 2, "--engine", "hf",
+        "--max-len", 32, "--chunk", 2, "--out", work / "again.jsonl.gz")
+    s = json.loads((work / "again.jsonl.gz.stats.json").read_text())
+    assert s["from_model"] == 1 and s["puzzles"] == 4 and not part.exists()

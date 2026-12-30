@@ -4,6 +4,8 @@
 
 ## 1. Approach
 
+TODO: state the profile used (`full` or `short`, see `logs/final_weights.json`) and correct the example counts and merge scales below to match it.
+
 **Problem.** The score is a weighted geometric mean over seen, harder and unseen puzzles, so a model that specialises on the released families loses. The organisers report 0.245 for untrained Qwen3-1.7B and 0.213 after fine-tuning on the released data.
 
 **Bounded-frontier solutions.** Ordering and matching puzzles are solved by processing clues in a greedy order and carrying the set of all partial arrangements that still fit (the frontier). The solver's log is the training solution. Puzzles whose frontier exceeds a width limit are rejected. Each step is therefore checkable from the previous line, there is no guessing or backtracking, and the working state always fits in the output.
@@ -41,7 +43,7 @@ TODO from `generations.jsonl`: accuracy by family and difficulty; share of outpu
 
 ## 4. Compute, data and models
 
-- Hardware and GPU hours: TODO from `logs/final_weights.json`.
+- Hardware and GPU hours: TODO from `logs/*/run_summary.json`.
 - Models: Qwen3-1.7B (Apache 2.0), 1.72B parameters. No other model produced training data.
 - Data: starter kit (14,000 rows used at most), generated puzzles (`data/generated/manifest.json`), and the model's own verified solutions.
 - Code was written with the help of Claude (Anthropic).

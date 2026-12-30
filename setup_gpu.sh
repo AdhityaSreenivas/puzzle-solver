@@ -1,12 +1,12 @@
 #!/bin/bash
-# Builds one environment with the organisers' library versions, separate from Kaggle's own packages.
-# Usage: bash setup_kaggle.sh /kaggle/tmp/env
+# Builds one environment with the organisers' library versions, separate from the packages of Kaggle or Colab.
+# Usage: bash setup_gpu.sh /kaggle/tmp/env
 set -euo pipefail
 ENV=${1:-/kaggle/tmp/env}
 pip install -q uv
 uv venv -q --python 3.12 "$ENV"
 export VIRTUAL_ENV=$ENV
-CUDA=$(nvidia-smi | sed -n 's/.*CUDA Version: *\([0-9]*\)\..*/\1/p')
+CUDA=$(nvidia-smi | sed -n 's/.*CUDA[A-Za-z ]*Version: *\([0-9]*\)\..*/\1/p' | head -1)
 echo "driver supports CUDA ${CUDA:-unknown}"
 if [ "${CUDA:-0}" -ge 13 ]; then
   uv pip install -q vllm==0.32.0 transformers==5.19.0 peft==0.22.0 accelerate

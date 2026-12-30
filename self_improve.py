@@ -44,21 +44,43 @@ if __name__ == "__main__":
     ap.add_argument("--temperature", type=float, default=0.8)
     ap.add_argument("--engine", choices=["auto", "vllm", "hf"], default="auto")
     ap.add_argument("--max-len", type=int, default=3072)
+    ap.add_argument("--chunk", type=int, default=500)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     rows, rng = read_rows(a.data)[: a.limit], random.Random(a.seed)
     engine = load_engine(a.engine, a.weights, a.seed, a.max_len)
-    outs = engine.generate([build_prompt(engine.tok, r["question"]) for r in rows], a.samples, a.temperature, 0.95, a.seed)
+    # Answers are appended after every chunk, so an interrupted run continues where it stopped.
+    part, done = a.out + ".part.jsonl", {}
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    if os.path.exists(part):
+        for line in open(part, encoding="utf-8"):
+            if not line.strip():
+                continue
+            try:
+                d = json.loads(line)
+                done[d["id"]] = d["texts"]
+            except json.JSONDecodeError:  # last line cut off by the interruption
+                pass
+    for b in range(0, len(rows), a.chunk):
+        chunk = [r for r in rows[b:b + a.chunk] if r["id"] not in done]
+        if not chunk:
+            continue
+        outs = engine.generate([build_prompt(engine.tok, r["question"]) for r in chunk], a.samples, a.temperature, 0.95, a.seed + b)
+        with open(part, "a", encoding="utf-8") as f:
+            for r, o in zip(chunk, outs):
+                done[r["id"]] = [t for t, _ in o]
+                f.write(("\n" if r is chunk[0] else "") + json.dumps({"id": r["id"], "texts": done[r["id"]]}, ensure_ascii=False) + "\n")
+        print(f"self-improvement: {min(b + a.chunk, len(rows))}/{len(rows)} puzzles", flush=True)
     kept, kinds = [], {}
-    for r, o in zip(rows, outs):
-        kind, sols = select(r, [t for t, _ in o], a.keep, a.easy, rng)
+    for r in rows:
+        kind, sols = select(r, done[r["id"]], a.keep, a.easy, rng)
         kinds.setdefault(r["family"], Counter())[kind] += 1
         kept += [{**r, "solution": s, "source": "gold" if kind == "never" else "model"} for s in sols]
-    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with gzip.open(a.out, "wt", encoding="utf-8") as f:
         f.writelines(json.dumps(k, ensure_ascii=False) + "\n" for k in kept)
     stats = {"args": vars(a), "puzzles": len(rows), "kept": len(kept), "from_model": sum(k["source"] == "model" for k in kept),
              "by_family": {f: dict(c) for f, c in sorted(kinds.items())}}
     with open(a.out + ".stats.json", "w") as f:
         json.dump(stats, f, indent=1)
+    os.remove(part)
     print(json.dumps(stats, indent=1))
