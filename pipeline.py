@@ -23,8 +23,10 @@ from train_sft import read_rows
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 # full: the intended run. short: about a quarter of the training data, for one free T4.
+# deadline: all of stage 1, with a smaller self-improvement round, to finish in one Kaggle session.
 PROFILES = {
     "full": {"practice": 0, "scales": (0.6, 0.8, 1.0), "proxy_every": 1},
+    "deadline": {"practice": 3000, "scales": (0.8, 1.0), "proxy_every": 2},
     "short": {"practice": 2500, "scales": (0.8, 1.0), "proxy_every": 2},
 }
 HARD, EXTRA, KIT = "data/generated/hard.jsonl.gz", "data/generated/extra.jsonl.gz", "kit/data/train.jsonl"
@@ -193,7 +195,7 @@ if __name__ == "__main__":
     a = ap.parse_args()
     a.base = os.path.abspath(a.base) if os.path.isdir(a.base) else a.base
     a.out, a.scratch = os.path.abspath(a.out), os.path.abspath(a.scratch)
-    a.train_args = ["--max-steps", 2, "--micro-bs", 2] if a.limit else []
+    a.train_args = ["--max-steps", 2] if a.limit else []
     p = Pipeline(a)
     for step in a.steps.split(","):
         getattr(p, step)()

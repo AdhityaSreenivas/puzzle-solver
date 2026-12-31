@@ -9,7 +9,7 @@
  "seed": 1,
  "epochs": 1.0,
  "rank": 32,
- "micro_bs": 8,
+ "micro_bs": 4,
  "global_batch": 32,
  "save_steps": 150
 }

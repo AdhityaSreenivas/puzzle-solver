@@ -124,3 +124,37 @@ def test_self_improve_continues(work):
         "--max-len", 32, "--chunk", 2, "--out", work / "again.jsonl.gz")
     s = json.loads((work / "again.jsonl.gz.stats.json").read_text())
     assert s["from_model"] == 1 and s["puzzles"] == 4 and not part.exists()
+
+
+def test_compact_loss_matches_the_stock_loss(work):
+    """train_sft.py scores only labelled tokens, in pieces; loss and gradients must not change."""
+    import types
+    import torch
+    import train_sft
+    from transformers import AutoModelForCausalLM
+    model = AutoModelForCausalLM.from_pretrained(work / "tiny", dtype=torch.float32)
+    torch.manual_seed(1)
+    rows = [{"input_ids": torch.randint(5, 1000, (n,)).tolist()} for n in (30, 55, 41)]
+    for r in rows:
+        r["labels"] = [-100] * 12 + r["input_ids"][12:]
+    batch, got = train_sft.make_collate(0)(rows), []
+    train_sft.LOSS_CHUNK = 17
+    for compact in (False, True):
+        if compact:
+            model.forward = types.MethodType(train_sft.compact_loss_forward, model)
+        model.zero_grad()
+        loss = model(**batch, num_items_in_batch=torch.tensor(300)).loss
+        loss.backward()
+        got.append((loss.item(), torch.cat([p.grad.flatten() for p in model.parameters()])))
+    assert abs(got[0][0] - got[1][0]) < 1e-4 and (got[0][1] - got[1][1]).abs().max() < 1e-5
+
+
+def test_blend(work):
+    from safetensors.torch import load_file
+    a = load_file(str(work / "tiny/model.safetensors"))
+    b = load_file(str(work / "weights/base/model.safetensors"))
+    for scale, out in ((1, "blend1"), (0.5, "blend05")):
+        run("blend.py", "--base", work / "tiny", "--tuned", work / "weights/base", "--scale", scale, "--out", work / out)
+    one, half = (load_file(str(work / d / "model.safetensors")) for d in ("blend1", "blend05"))
+    assert all((one[k] == b[k]).all() for k in b)
+    assert all((half[k].float() - (a[k].float() + b[k].float()) / 2).abs().max() < 1e-3 for k in b)

@@ -4,7 +4,8 @@
     python train_sft.py --config configs/full/stage1.json                           # one GPU
 
 Changes from the kit: several weighted data files, multi-GPU, length-grouped batches, checkpoints
-and resume, over-long examples are dropped instead of cut. It writes <out>/adapter and <out>/logs.
+and resume, over-long examples are dropped instead of cut, word scores are computed only where there is a
+label (the stock loss computes them for every token and runs out of memory on a 15 GB T4). It writes <out>/adapter and <out>/logs.
 Command-line options override the config file.
 """
 from __future__ import annotations
@@ -18,17 +19,20 @@ import platform
 import random
 import sys
 import time
+import types
 
 import torch
 import transformers
 from safetensors import safe_open
 from peft import LoraConfig, get_peft_model
+from torch.utils.checkpoint import checkpoint as recompute
 from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer, TrainerCallback, TrainingArguments
+from transformers.modeling_outputs import CausalLMOutputWithPast
 
 from solve import MAX_NEW_TOKENS, build_prompt, sha256  # one prompt definition for training and inference
 
 DEFAULTS = dict(model="Qwen/Qwen3-1.7B", data=["kit/data/train.jsonl:8000"], out="runs/stage1", epochs=1.0, lr=2e-4, rank=32,
-                max_len=1536, micro_bs=8, global_batch=32, seed=0, bf16=False, save_steps=500, resume=False, warmup=0.03, max_steps=-1)
+                max_len=1536, micro_bs=4, global_batch=32, seed=0, bf16=False, save_steps=500, resume=False, warmup=0.03, max_steps=-1)
 
 
 def read_rows(path):
@@ -73,6 +77,23 @@ class Rows(torch.utils.data.Dataset):
         return self.rows[i]
 
 
+LOSS_CHUNK = 512  # labelled tokens scored at a time: about 0.3 GB per copy of the scores with Qwen's vocabulary
+
+
+def compact_loss_forward(self, input_ids=None, attention_mask=None, labels=None, num_items_in_batch=None, **kwargs):
+    """Same loss as the model's own forward, without holding the scores of the whole batch in memory."""
+    hidden = self.model(input_ids=input_ids, attention_mask=attention_mask, use_cache=False).last_hidden_state[:, :-1]
+    target = labels[:, 1:]
+    keep = target != -100
+    hidden, target = hidden[keep], target[keep]
+
+    def part(h, t):
+        return torch.nn.functional.cross_entropy(self.lm_head(h).float(), t, reduction="sum")
+
+    total = sum(recompute(part, h, t, use_reentrant=False) for h, t in zip(hidden.split(LOSS_CHUNK), target.split(LOSS_CHUNK)))
+    return CausalLMOutputWithPast(loss=total / (target.numel() if num_items_in_batch is None else num_items_in_batch))
+
+
 def make_collate(pad):
     def collate(batch):
         m = max(len(b["input_ids"]) for b in batch)
@@ -104,7 +125,8 @@ class Clock(TrainerCallback):
             self.first = (state.global_step, time.time())
         elif state.global_step > self.first[0]:
             left = (time.time() - self.first[1]) / (state.global_step - self.first[0]) * (state.max_steps - state.global_step)
-            print(f"step {state.global_step}/{state.max_steps}, about {left / 60:.0f} min left in this stage", flush=True)
+            peak = f", peak GPU memory {torch.cuda.max_memory_allocated() / 2**30:.1f} GiB" if torch.cuda.is_available() else ""
+            print(f"step {state.global_step}/{state.max_steps}, about {left / 60:.0f} min left in this stage{peak}", flush=True)
 
 
 def last_checkpoint(out):
@@ -180,6 +202,7 @@ def main():
     torch.manual_seed(cfg["seed"])
     model = AutoModelForCausalLM.from_pretrained(cfg["model"], dtype=dtype, device_map={"": rank} if cuda else None)
     model.config.use_cache = False
+    model.forward = types.MethodType(compact_loss_forward, model)
     model.enable_input_require_grads()
     model = get_peft_model(model, LoraConfig(
         r=cfg["rank"], lora_alpha=2 * cfg["rank"], lora_dropout=0.0, task_type="CAUSAL_LM",

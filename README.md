@@ -2,7 +2,7 @@
 
 A puzzle-solving language model with 1.72B parameters, built for the Innov-AI-tion 2027 challenge (Epoch, IIT Hyderabad). It fine-tunes Qwen3-1.7B on programmatically verified puzzles so that it reasons through harder and unfamiliar puzzle types, not only the released ones.
 
-> **Status:** code and training data are complete and tested on a CPU with a tiny stand-in model. The GPU training run has not been done yet, so there are no weights, `logs/` contents or scores in this repository.
+> **Status:** the training run that produced our weights used the `deadline` profile (`notebooks/kaggle_train_deadline.ipynb`). Its logs, final scores and the choice of final weights are still being added to this repository.
 
 ## Approach
 
@@ -50,7 +50,7 @@ python pipeline.py --steps baseline,stage1,self,stage2,final
 python pipeline.py --steps ablations
 ```
 
-There are two profiles. `full` is the default. `--profile short` uses 12,000 stage 1 examples and 2,500 practice puzzles, for a single free T4 or a run that must finish sooner. Both use the same code, learning rates and an effective batch of 32 on one or two GPUs. `logs/final_weights.json` records which profile produced the weights. The table below shows `full`.
+There are three profiles. **`deadline` is the one we used**: all of stage 1, then 3,000 practice puzzles and 1,500 kit puzzles for stage 2. It took 4 h 11 min on Kaggle's T4 x2, including scoring. `full` is the default. `--profile short` uses 12,000 stage 1 examples and 2,500 practice puzzles, for a single free T4 or a run that must finish sooner. All use the same code, learning rates and an effective batch of 32 on one or two GPUs. `logs/final_weights.json` records which profile produced the weights. The table below shows `full`.
 
 | Step | What it does | Data |
 |---|---|---|
