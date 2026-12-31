@@ -30,38 +30,42 @@ flowchart LR
     A["Verified puzzles<br/>23 trained types"] --> B["Stage 1<br/>LoRA fine-tuning"]
     B --> C["Self-improvement<br/>keep its correct solutions"]
     C --> D["Stage 2<br/>lower learning rate"]
-    D --> E["Merge<br/>scale 0.8"]
+    D --> E["Blend with the<br/>base model, 0.75"]
     E --> F["Voting<br/>4 to 16 samples"]
     F --> G["ANSWER"]
 ```
 
 ## Results
 
-Scores on our local test set of 660 puzzles: 240 seen, 240 harder and 180 of types never used in training. The objective is the organisers' formula, seen<sup>0.3</sup> × harder<sup>0.3</sup> × unseen<sup>0.4</sup>.
+Scores on our local test set. The objective is the organisers' formula, seen<sup>0.3</sup> × harder<sup>0.3</sup> × unseen<sup>0.4</sup>.
 
-| Model | Objective | Seen | Harder | Unseen |
-|---|---:|---:|---:|---:|
-| Untrained Qwen3-1.7B, one answer | 0.346 | 0.354 | 0.279 | **0.400** |
-| Stage 1, one answer | 0.395 | 0.554 | **0.650** | 0.211 |
-| Stage 2 (scale 0.8), one answer | 0.409 | **0.608** | 0.621 | 0.222 |
-| **Final: stage 2 with voting** | **0.468** | 0.596 | **0.650** | 0.306 |
+| Model | Puzzles | Objective | Seen | Harder | Unseen |
+|---|---|---:|---:|---:|---:|
+| Untrained Qwen3-1.7B, one answer | half A | 0.346 | 0.354 | 0.279 | **0.400** |
+| Stage 1, one answer | half A | 0.395 | 0.554 | 0.650 | 0.211 |
+| Stage 2 (scale 0.8), one answer | half A | 0.409 | **0.608** | 0.621 | 0.222 |
+| Stage 2 (scale 0.8), voting | half B | 0.468 | 0.604 | **0.654** | 0.300 |
+| **Final: blended with the base model (0.75), voting** | half B | **0.506** | 0.600 | 0.629 | 0.378 |
+
+Each half has 660 puzzles: 240 seen, 240 harder and 180 of types never used in training. The unblended model scores 0.468 with voting on both halves.
 
 How to read these numbers:
 
-- **Unseen types got worse.** Training lifts seen and harder puzzles but lowers unseen accuracy from 0.400 to 0.306, even with voting. On unfamiliar types the model can repeat itself until it runs out of tokens.
-- **The first and last rows are not like for like.** The untrained model was scored without voting.
-- **This is our own test set.** The harder and unseen puzzles come from our generators, so hidden-test scores may differ. The merge scale was also chosen on this set. One standard error is about 3 points per split.
+- **Unseen types are the weak spot.** Training lifts seen and harder puzzles but lowers accuracy on unseen types. Blending wins back part of it. On unfamiliar types the model can still repeat itself until it runs out of tokens.
+- **The first and last rows are not like for like.** The untrained model was scored without voting, and on the other half.
+- **This is our own test set.** The harder and unseen puzzles come from our generators, so hidden-test scores may differ. The blend was chosen among three options on half B, so 0.506 is slightly optimistic. One standard error is about 3 points per split.
 
-Sources: [`logs/summary.csv`](logs/summary.csv) and [`logs/results/`](logs/results/). The [report](report/REPORT.md) has the full error analysis.
+Sources: [`logs/summary.csv`](logs/summary.csv), [`logs/results/`](logs/results/) and [`logs/blend/`](logs/blend/). The [report](report/REPORT.md) has the ablations and the full error analysis.
 
 ## Approach
 
-The organisers' baseline shows the difficulty: fine-tuning on the released data alone lowers the objective from 0.245 to 0.213, because accuracy on unseen puzzle types drops. Four ideas address that.
+The organisers' baseline shows the difficulty: fine-tuning on the released data alone lowers the objective from 0.245 to 0.213, because accuracy on unseen puzzle types drops. Five ideas address that.
 
 1. **Bounded-frontier solutions.** For ordering and matching puzzles, the generator's solver reads the clues in the order that leaves the fewest possibilities, and carries every arrangement that still fits. Its record of that search is the worked solution. Puzzles that need too many open cases are rejected, so every solution is short enough for a small model to write out. ([`puzzlegen/slots.py`](puzzlegen/slots.py))
-2. **Breadth.** 15 puzzle types that are not in the released data (truth-tellers, syllogisms, state tracking, sets, counting and others) teach general moves: case analysis, elimination, keeping state. The 8 released families are extended to difficulty 4–5.
+2. **Breadth.** 15 puzzle types that are not in the released data (truth-tellers, syllogisms, state tracking, sets, counting and others) teach general moves: case analysis, elimination, keeping state. The 8 released families are extended to difficulty 4–5. In our small ablations the harder puzzles helped and the new types did not; see the [report](report/REPORT.md).
 3. **Verified self-improvement.** The fine-tuned model attempts fresh puzzles several times. Its correct solutions, shortest first, become the second stage's training data. The generator's own solution is used where the model never succeeds. ([`self_improve.py`](self_improve.py))
-4. **Controlled forgetting.** The second-stage adapter is merged at a reduced scale, chosen on a local test set that includes six puzzle types never used in training. The submitted weights use 0.8. ([`merge.py`](merge.py))
+4. **Controlled forgetting.** The second-stage adapter is merged at a reduced scale, chosen on a local test set that includes six puzzle types never used in training. We use 0.8. ([`merge.py`](merge.py))
+5. **Blending with the base model.** The submitted weights are 25% untrained Qwen3-1.7B and 75% our trained model, averaged tensor by tensor. This recovers accuracy on unseen types at almost no cost elsewhere. ([`blend.py`](blend.py), [`choose_blend.py`](choose_blend.py))
 
 At inference, `solve.py` samples 4 solutions per puzzle and adds more (up to 16) only where the answers disagree. The most common generated `ANSWER:` line wins. The question text is only ever placed in the prompt.
 
@@ -85,17 +89,17 @@ python solve.py --input test_inputs.jsonl --output-dir out/ --weights-dir weight
 python validate.py out/predictions.csv test_inputs.jsonl out/generations.jsonl
 ```
 
-`weights/base/` holds the merged model. The weights are not stored in this repository. `python -c "from solve import sha256; print(sha256('weights/base/model.safetensors'))"` should print the SHA-256 in [`logs/final_weights.json`](logs/final_weights.json):
+`weights/base/` holds the final model. The weights are not stored in this repository. `python -c "from solve import sha256; print(sha256('weights/base/model.safetensors'))"` should print the SHA-256 in [`logs/final_weights.json`](logs/final_weights.json):
 
 ```text
-a4509244b3ee8e2bdb02e13b7bd4e4cd3a06c4809ef7b07d2fdf12bc26ea4401
+1148ef5b4a839ffcbdbe7002a12a4578c94159ce35870f2d02338f63a8e9b6a7
 ```
 
 Outputs are `predictions.csv`, `generations.jsonl` and `run_info.json`. No new work starts if it would run past 100 minutes, and valid files are written after every round. For a fast greedy run, add `--rounds 1 --temperature 0`.
 
 ## Reproduce the weights
 
-This is the setup used for the submission. On Kaggle, with **GPU T4 x2** and internet on: upload this folder (with `kit/data/`) as a private dataset, attach the model *Qwen 3 → transformers → 1.7b*, import [`notebooks/kaggle_train_deadline.ipynb`](notebooks/kaggle_train_deadline.ipynb), and choose Save & Run All. It starts with a smoke test. ([`kaggle_train.ipynb`](notebooks/kaggle_train.ipynb) is the longer `full` profile, which we did not run.) Set `RUN = "ablations"` in the first cell of a second copy to fill the ablation table. Interrupted runs can be continued in a new session.
+This is the setup used for the submission. On Kaggle, with **GPU T4 x2** and internet on: upload this folder (with `kit/data/`) as a private dataset, attach the model *Qwen 3 → transformers → 1.7b*, import [`notebooks/kaggle_train_deadline.ipynb`](notebooks/kaggle_train_deadline.ipynb), and choose Save & Run All. It starts with a smoke test. ([`kaggle_train.ipynb`](notebooks/kaggle_train.ipynb) is the longer `full` profile, which we did not run.) Then run [`notebooks/kaggle_blend.ipynb`](notebooks/kaggle_blend.ipynb) with the training notebook's output attached; it blends the weights with the base model and writes the submitted ones. Set `RUN = "ablations"` in the first cell of a second copy to fill the ablation table. Interrupted runs can be continued in a new session.
 
 Alternative, on Google Colab with one GPU: import [`notebooks/colab_train.ipynb`](notebooks/colab_train.ipynb) and run all cells. Progress is saved to Google Drive, so after a disconnect the same cells continue from the last checkpoint.
 
@@ -103,6 +107,7 @@ On any GPU machine:
 
 ```bash
 python pipeline.py --steps baseline,stage1,self,stage2,final
+python choose_blend.py --base Qwen3-1.7B/ --tuned runs/weights/base --out runs/blend --scratch scratch/blend   # final weights: runs/blend/weights/base
 python pipeline.py --steps ablations
 ```
 
@@ -117,7 +122,7 @@ There are three profiles. **`deadline` is the one we used**: all of stage 1, the
 
 From the kit's timing (2,000 examples in 15–20 minutes on one GPU), stage 1 of `full` should take roughly 3.5–4.5 hours on two T4s, or 6.5–9 hours on one. This is an estimate, not a measurement.
 
-The results are `runs/weights/base/` (weights), `runs/logs/` (configuration, loss and learning-rate log, hardware, GPU hours, SHA-256 hashes, and the self-generated training data) and `runs/results/summary.csv`. Copy `runs/logs/` to `logs/` before submitting.
+The results are `runs/weights/base/` (weights before blending), `runs/logs/` (configuration, loss and learning-rate log, hardware, GPU hours, SHA-256 hashes, and the self-generated training data) and `runs/results/summary.csv`. Copy `runs/logs/` to `logs/` before submitting.
 
 ## Data
 
@@ -132,7 +137,7 @@ The local test set has the hidden test's structure: *seen* (kit dev puzzles), *h
 | `solve.py` | Inference for the final run |
 | `train_sft.py`, `merge.py`, `self_improve.py`, `pipeline.py` | Training |
 | `build_data.py`, `puzzlegen/` | Data generation: 29 puzzle families |
-| `blend.py`, `choose_blend.py` | Optional experiment: blending the trained weights with the original model (not used in the weights logged here) |
+| `blend.py`, `choose_blend.py` | Final step: blending the trained weights with the original model |
 | `evaluate.py`, `validate.py` | The organisers' scorer and validator, unchanged |
 | `error_analysis.py`, `logs/` | Logs and results of the training run, and the script behind the report's error analysis |
 | `configs/`, `notebooks/` | Hyperparameters, Kaggle and Colab notebooks |

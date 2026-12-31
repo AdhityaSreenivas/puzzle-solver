@@ -1,0 +1,104 @@
+{
+ "chosen_scale": 0.75,
+ "greedy_half_A": [
+  {
+   "name": "greedy_A_0.3",
+   "scale": 0.3,
+   "objective": 0.3307,
+   "seen": 0.3875,
+   "harder": 0.2458,
+   "unseen": 0.3667,
+   "tokens_per_puzzle": 215,
+   "seconds": 414.5
+  },
+  {
+   "name": "greedy_A_0.45",
+   "scale": 0.45,
+   "objective": 0.3673,
+   "seen": 0.3958,
+   "harder": 0.3417,
+   "unseen": 0.3667,
+   "tokens_per_puzzle": 232,
+   "seconds": 450.0
+  },
+  {
+   "name": "greedy_A_0.6",
+   "scale": 0.6,
+   "objective": 0.3919,
+   "seen": 0.4333,
+   "harder": 0.4708,
+   "unseen": 0.3167,
+   "tokens_per_puzzle": 216,
+   "seconds": 412.0
+  },
+  {
+   "name": "greedy_A_0.75",
+   "scale": 0.75,
+   "objective": 0.4107,
+   "seen": 0.5,
+   "harder": 0.6,
+   "unseen": 0.2667,
+   "tokens_per_puzzle": 230,
+   "seconds": 401.4
+  },
+  {
+   "name": "greedy_A_0.9",
+   "scale": 0.9,
+   "objective": 0.428,
+   "seen": 0.6083,
+   "harder": 0.6167,
+   "unseen": 0.25,
+   "tokens_per_puzzle": 223,
+   "seconds": 395.5
+  },
+  {
+   "name": "greedy_A_1.0",
+   "scale": 1.0,
+   "objective": 0.4091,
+   "seen": 0.6083,
+   "harder": 0.6208,
+   "unseen": 0.2222,
+   "tokens_per_puzzle": 217,
+   "seconds": 393.3
+  }
+ ],
+ "voting_half_B": [
+  {
+   "name": "voting_B_0.9",
+   "scale": 0.9,
+   "objective": 0.4944,
+   "seen": 0.6,
+   "harder": 0.6458,
+   "unseen": 0.35,
+   "tokens_per_puzzle": 2339,
+   "seconds": 2443.0
+  },
+  {
+   "name": "voting_B_0.75",
+   "scale": 0.75,
+   "objective": 0.5058,
+   "seen": 0.6,
+   "harder": 0.6292,
+   "unseen": 0.3778,
+   "tokens_per_puzzle": 2392,
+   "seconds": 2455.7
+  },
+  {
+   "name": "voting_B_1.0",
+   "scale": 1.0,
+   "objective": 0.4676,
+   "seen": 0.6042,
+   "harder": 0.6542,
+   "unseen": 0.3,
+   "tokens_per_puzzle": 2444,
+   "seconds": 2537.4
+  }
+ ],
+ "n_params": 1720574976,
+ "tuned_sha256": {
+  "model.safetensors": "a4509244b3ee8e2bdb02e13b7bd4e4cd3a06c4809ef7b07d2fdf12bc26ea4401"
+ },
+ "sha256": {
+  "base/model.safetensors": "1148ef5b4a839ffcbdbe7002a12a4578c94159ce35870f2d02338f63a8e9b6a7"
+ }
+}

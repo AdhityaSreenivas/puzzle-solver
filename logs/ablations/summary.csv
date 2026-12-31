@@ -1,0 +1,5 @@
+name,objective,seen,harder,unseen,tokens_per_puzzle,seconds
+a_kit_extra,0.2494,0.4167,0.225,0.1833,317,515.3
+a_kit_hard,0.3587,0.45,0.4625,0.25,215,394.7
+a_kit_hard_extra,0.2577,0.4125,0.3875,0.1333,235,414.5
+a_kit_only,0.3063,0.5333,0.2792,0.2167,257,458.1
