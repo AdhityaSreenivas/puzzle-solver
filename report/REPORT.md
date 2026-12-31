@@ -1,10 +1,8 @@
-# Technical report (draft)
-
-*Limit: 4 pages. `TODO` marks numbers that must come from the real training run.*
+# Technical report
 
 ## 1. Approach
 
-TODO: state the profile used (`full` or `short`, see `logs/final_weights.json`) and correct the example counts and merge scales below to match it.
+The submitted weights come from the `deadline` profile (`logs/final_weights.json`). Stage 1 used 52,388 examples: 10,000 from the kit, 20,000 harder puzzles of the released types and 22,388 of 15 new types. Stage 2 used 3,661.
 
 **Problem.** The score is a weighted geometric mean over seen, harder and unseen puzzles, so a model that specialises on the released families loses. The organisers report 0.245 for untrained Qwen3-1.7B and 0.213 after fine-tuning on the released data.
 
@@ -12,40 +10,53 @@ TODO: state the profile used (`full` or `short`, see `logs/final_weights.json`) 
 
 **Breadth of puzzle types.** 23 families are trained on: the 8 released ones, extended to difficulty 5, and 15 others. Six more families are never trained on and serve as the local "unseen" split.
 
-**Verified self-improvement.** The stage 1 model attempts 10,457 new puzzles, 4 samples each. Correct solutions are kept, at most two per puzzle, shortest first. Puzzles it never solves fall back to the generator's solution. Stage 2 trains on these at a quarter of the stage 1 learning rate.
+**Verified self-improvement.** The stage 1 model attempts 3,000 new puzzles, 4 samples each. Correct solutions are kept, at most two per puzzle, shortest first. Puzzles it never solves fall back to the generator's solution. This gave 2,162 examples, 1,564 of them written by the model. Stage 2 trains on these and 1,500 kit puzzles at a quarter of the stage 1 learning rate.
 
-**Merge scale.** Final weights are stage 1 + s × (stage 2 − stage 1), with s chosen on the local test set.
+**Merge scale.** Final weights are stage 1 + s × (stage 2 − stage 1), with s chosen from 0.8 and 1.0 on the local test set (0.8 won).
+
+**Blending with the base model.** TODO
 
 **Inference.** Adaptive voting: 4 samples per puzzle, then 4 and 8 more only where fewer than 75% agree.
 
 ## 2. Ablations
 
-Local test set, greedy decoding except the last row. Source: `summary.csv`.
+Local test set (660 puzzles: 240 seen, 240 harder, 180 unseen), one greedy answer per puzzle except the last row. Source: `logs/summary.csv` and `logs/results/`.
 
 | Model | Objective | Seen | Harder | Unseen | Tokens per puzzle |
 |---|---|---|---|---|---|
-| Zero-shot | TODO | | | | |
+| Untrained Qwen3-1.7B | 0.346 | 0.354 | 0.279 | 0.400 | 408 |
 | 8,000 examples: kit only | TODO | | | | |
 | 8,000: kit + harder | TODO | | | | |
 | 8,000: kit + new types | TODO | | | | |
 | 8,000: kit + harder + new types | TODO | | | | |
-| Stage 1 | TODO | | | | |
-| Stage 2, scale 0.6 / 0.8 / 1.0 | TODO | | | | |
-| Final, with voting | TODO | | | | |
+| Stage 1 | 0.395 | 0.554 | 0.650 | 0.211 | 218 |
+| Stage 2, scale 1.0 | 0.402 | 0.596 | 0.621 | 0.217 | 216 |
+| Stage 2, scale 0.8 | 0.409 | 0.608 | 0.621 | 0.222 | 217 |
+| Stage 2, scale 0.8, with voting | 0.468 | 0.596 | 0.650 | 0.306 | 2,512 |
 
-Questions the table should answer: does breadth raise unseen accuracy at equal budget? What does harder data cost on unseen types? Does stage 2 help beyond stage 1?
+**What the table shows.** Training raises seen accuracy by 25 points and harder accuracy by 34, but costs 18 points on unseen types. Stage 2 and the merge scale change the objective by 0.014 or less, which is within noise. Voting is the largest single gain after stage 1, and most of it is on unseen types (+8 points).
 
-**Caveats to keep.** The merge scale is chosen on the same set it is reported on. The unseen split has 360 puzzles, so differences of a few points may be noise.
+TODO: ablations. TODO: blending table.
+
+**Caveats.** The merge scale was chosen on the same set it is reported on. One standard error is about 3 points on each split. The untrained model was scored without voting, so the first and last rows are not a like-for-like comparison.
 
 ## 3. Error analysis
 
-TODO from `generations.jsonl`: accuracy by family and difficulty; share of outputs without an `ANSWER:` line; for frontier puzzles, the first line where the model's set of cases differs from the solver's; how often voting fixes or breaks a greedy answer.
+From `python error_analysis.py logs/results/*/`.
+
+**Unseen types fail by looping, not by lack of an answer format.** Before training, 12% of unseen generations hit the 1,024-token limit and 0.6% were loops. After training (stage 2, scale 0.8), 26% hit it and 17% were loops (at least 40% repeated lines). On seen and harder types at most 1% loop. The training solutions enumerate cases and stop when the list is complete. On an unfamiliar type the model starts the same kind of list but does not recognise its end: in a `selection` puzzle it wrote all six pairs correctly, then kept listing them again.
+
+**It applies a trained method to the wrong rule.** In `matrix` grids, where each row is a × b = c, it tests alternating operations, a rule from the released `series` type, and repeats the test until the limit. 25% of its `matrix` generations loop. With voting it solves 10% of `matrix` and 3% of `jugs`, against 80% of `coins`, where direct calculation is enough.
+
+**Seating is the weakest released type.** Voting solves 20% of the kit's seating puzzles but 43% of our own difficulty 4-5 ones. The model answers the two in different styles, copied from their training solutions. For ours, it writes the row of seats after every clue. For the kit's, it writes sentences such as "Riya must be in seat 4", which hide the search behind them, and it often states a deduction that does not follow. The two sets also differ in wording and rules, so this comparison suggests, but does not prove, that visible state helps. Rewriting the kit's seating solutions in our format is the first thing we would try next.
+
+**Where voting helps.** On unseen types voting fixed 25 greedy errors and broke 10 correct answers. On seen types it fixed 14 and broke 17. A looping sample has no `ANSWER:` line and casts no vote, which is part of why unseen types gain most. At least one of the samples was right for 87% of seen, 84% of harder and 56% of unseen puzzles, so on seen and harder types choosing the right sample is a larger remaining gap than producing one; on unseen types it is the other way round. (Lucky guesses on yes/no questions inflate these shares.) Agreement is a useful confidence signal on familiar types only: when at least 75% of votes agreed, the answer was right 81% of the time on seen, 87% on harder and 47% on unseen types.
 
 ## 4. Compute, data and models
 
-- Trained on Kaggle, GPU T4 x2 (`notebooks/kaggle_train.ipynb`). GPU hours: TODO from `logs/*/run_summary.json`.
+- Trained on Kaggle, GPU T4 x2 (`notebooks/kaggle_train_deadline.ipynb`). Stage 1: 4.23 GPU hours, 1,638 steps. Stage 2: 0.36 GPU hours, 115 steps. The whole run, with self-improvement and scoring, took 4 h 11 min on two GPUs (8.4 GPU hours).
 - Models: Qwen3-1.7B (Apache 2.0), 1.72B parameters. No other model produced training data.
-- Data: starter kit (14,000 rows used at most), generated puzzles (`data/generated/manifest.json`), and the model's own verified solutions.
+- Data: starter kit (10,000 rows in stage 1, 1,500 in stage 2), generated puzzles (`data/generated/manifest.json`), and the model's own verified solutions.
 - Code was written with the help of Claude (Anthropic).
 
 ## 5. Limitations

@@ -1,0 +1,40 @@
+{
+ "gpus": [
+  "Tesla T4",
+  "Tesla T4"
+ ],
+ "sessions": [
+  {
+   "gpus": [
+    "Tesla T4",
+    "Tesla T4"
+   ],
+   "seconds": 640
+  }
+ ],
+ "wall_seconds": 640,
+ "gpu_hours": 0.356,
+ "global_steps": 115,
+ "adapter_sha256": {
+  "adapter_model.safetensors": "d3a23c0bac1d966567a37081589755fc5fcdf8080d8734c2f31653f620243296"
+ },
+ "train_loss": 0.03278595228558001,
+ "data": {
+  "examples": 3661,
+  "dropped_too_long": 1,
+  "tokens": 1226790,
+  "files": [
+   {
+    "path": "/kaggle/working/runs/self/round1.jsonl.gz",
+    "rows_used": 2162,
+    "sha256": "8fb043d3c448e446eb9066f0c7034976c61d4b14580f12324fdb8bd1f5427465"
+   },
+   {
+    "path": "kit/data/train.jsonl",
+    "rows_used": 1500,
+    "sha256": "f9e4a165b53f8c7eef492c948a42016ca63256907df06aece9dd87f5ad9ddb05"
+   }
+  ]
+ },
+ "resumed": false
+}

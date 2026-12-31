@@ -2,7 +2,7 @@
 
 A puzzle-solving language model with 1.72B parameters, built for the Innov-AI-tion 2027 challenge (Epoch, IIT Hyderabad). It fine-tunes Qwen3-1.7B on programmatically verified puzzles so that it reasons through harder and unfamiliar puzzle types, not only the released ones.
 
-> **Status:** the training run that produced our weights used the `deadline` profile (`notebooks/kaggle_train_deadline.ipynb`). Its logs, final scores and the choice of final weights are still being added to this repository.
+> **Status:** the training run that produced our weights used the `deadline` profile (`notebooks/kaggle_train_deadline.ipynb`). Its logs and results are in [`logs/`](logs/). A last step, blending the trained weights with the original model, is still being tested; the final scores follow.
 
 ## Approach
 
@@ -39,7 +39,7 @@ python validate.py out/predictions.csv test_inputs.jsonl out/generations.jsonl
 
 ## Reproduce the weights
 
-This is the setup used for the submission. On Kaggle, with **GPU T4 x2** and internet on: upload this folder (with `kit/data/`) as a private dataset, attach the model *Qwen 3 → transformers → 1.7b*, import [`notebooks/kaggle_train.ipynb`](notebooks/kaggle_train.ipynb), and choose Save & Run All. It starts with a smoke test. Set `PROFILE = "short"` in the first cell for the shorter run. Set `RUN = "ablations"` in the first cell of a second copy to fill the ablation table. Interrupted runs can be continued in a new session.
+This is the setup used for the submission. On Kaggle, with **GPU T4 x2** and internet on: upload this folder (with `kit/data/`) as a private dataset, attach the model *Qwen 3 → transformers → 1.7b*, import [`notebooks/kaggle_train_deadline.ipynb`](notebooks/kaggle_train_deadline.ipynb), and choose Save & Run All. It starts with a smoke test. ([`kaggle_train.ipynb`](notebooks/kaggle_train.ipynb) is the longer `full` profile, which we did not run.) Set `RUN = "ablations"` in the first cell of a second copy to fill the ablation table. Interrupted runs can be continued in a new session.
 
 Alternative, on Google Colab with one GPU: import [`notebooks/colab_train.ipynb`](notebooks/colab_train.ipynb) and run all cells. Progress is saved to Google Drive, so after a disconnect the same cells continue from the last checkpoint.
 
@@ -76,10 +76,12 @@ The local test set has the hidden test's structure: *seen* (kit dev puzzles), *h
 | `solve.py` | Inference for the final run |
 | `train_sft.py`, `merge.py`, `self_improve.py`, `pipeline.py` | Training |
 | `build_data.py`, `puzzlegen/` | Data generation: 29 puzzle families |
+| `blend.py`, `choose_blend.py` | Blending the trained weights with the original model |
 | `evaluate.py`, `validate.py` | The organisers' scorer and validator, unchanged |
+| `error_analysis.py`, `logs/` | Logs and results of the training run, and the script behind the report's error analysis |
 | `configs/`, `notebooks/` | Hyperparameters, Kaggle and Colab notebooks |
 | `tests/` | `python -m pytest` (about 1 minute, no GPU) |
-| `report/` | Technical report draft |
+| `report/` | Technical report |
 
 ## Sources
 

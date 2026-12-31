@@ -1,0 +1,42 @@
+{
+ "n_params": 1720574976,
+ "base_model": "/kaggle/tmp/scratch/scale_0.8/base",
+ "adapter": null,
+ "weight_sha256": {
+  "base/model.safetensors": "a4509244b3ee8e2bdb02e13b7bd4e4cd3a06c4809ef7b07d2fdf12bc26ea4401"
+ },
+ "n_puzzles": 660,
+ "engine": "vllm",
+ "args": {
+  "input": "/kaggle/tmp/scratch/proxy_inputs.jsonl",
+  "output_dir": "/kaggle/working/runs/results/3_scale_0.8",
+  "weights_dir": "/kaggle/tmp/scratch/scale_0.8",
+  "rounds": "1",
+  "agree": 0.75,
+  "temperature": 0.0,
+  "top_p": 0.95,
+  "time_limit_min": 100,
+  "engine": "auto",
+  "chunk": 256,
+  "max_len": 3072,
+  "gpu_mem": 0.88,
+  "seed": 0
+ },
+ "gpus": [
+  "Tesla T4",
+  "Tesla T4"
+ ],
+ "torch": "2.13.0+cu130",
+ "transformers": "5.19.0",
+ "python": "3.12.3",
+ "rounds": [
+  {
+   "samples": 1,
+   "puzzles": 660,
+   "seconds": 245.1
+  }
+ ],
+ "n_answered": 611,
+ "mean_generated_tokens": 216.84242424242424,
+ "wall_seconds": 371.1
+}

@@ -1,1 +1,8 @@
-Copy `runs/logs/` here after the training run that produces the submitted weights. It contains, for each stage, `train_config.json`, `log_history.jsonl` (loss and learning rate) and `run_summary.json` (GPUs, GPU hours, hashes), plus `self_improve.json`, `summary.csv` and `final_weights.json`.
+Logs of the run that trained the submitted weights (Kaggle, T4 x2, `deadline` profile, 31 Dec 2026).
+
+- `stage1/`, `stage2/`: `train_config.json`, `log_history.jsonl` (loss and learning rate), `run_summary.json` (GPUs, GPU hours, data and adapter hashes).
+- `self_improve.json`, `self_round1.jsonl.gz`: the self-improvement round and the training data it produced.
+- `final_weights.json`: merge scale, parameter count and SHA-256 of the trained weights.
+- `summary.csv`, `results/`: scores, predictions and full generations on the local test set. `python error_analysis.py logs/results/*/` summarises them.
+
+The hashes of `hard.jsonl.gz` and `extra.jsonl.gz` in `stage1/run_summary.json` differ from the committed files because Kaggle unpacked them and the notebook packed them again. The contents are identical: `zcat data/generated/hard.jsonl.gz | gzip -n | sha256sum` gives the logged hash.
