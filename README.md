@@ -19,7 +19,7 @@ Team Perfectionists, Jain University · Innov-AI-thon 2027 (Epoch, IIT Hyderabad
 
 [![Preview of the demo video](media/preview.gif)](media/demo.mp4)
 
-[**Watch the 3-minute demo**](media/demo.mp4) (1080p, with sound). It shows the model's own output on three puzzles, the results, and where the model fails. If the player does not load, use the download button on that page.
+[**Watch the 3-minute demo**](media/demo.mp4) (1080p, with sound). It shows the model's own output on three puzzles, the results, and where the model fails. If the player does not load, use the download button on that page. The video was made before the final blending step, so it shows the 0.468 model; the submitted model scores 0.506 (see [Results](#results)).
 
 ## Overview
 
@@ -89,7 +89,7 @@ python solve.py --input test_inputs.jsonl --output-dir out/ --weights-dir weight
 python validate.py out/predictions.csv test_inputs.jsonl out/generations.jsonl
 ```
 
-`weights/base/` holds the final model. The weights are not stored in this repository. `python -c "from solve import sha256; print(sha256('weights/base/model.safetensors'))"` should print the SHA-256 in [`logs/final_weights.json`](logs/final_weights.json):
+`weights/base/` holds the final model. The weights are not stored in this repository. They are the output of a private Kaggle notebook, fixed at [version 1](https://www.kaggle.com/code/adhityasreenivas/puzzle-solver-weights?scriptVersionId=390999473) (1,720,574,976 parameters); download its output into `weights/`. `python -c "from solve import sha256; print(sha256('weights/base/model.safetensors'))"` should print the SHA-256 in [`logs/final_weights.json`](logs/final_weights.json):
 
 ```text
 1148ef5b4a839ffcbdbe7002a12a4578c94159ce35870f2d02338f63a8e9b6a7
