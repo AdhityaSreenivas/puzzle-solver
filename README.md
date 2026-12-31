@@ -39,9 +39,9 @@ python validate.py out/predictions.csv test_inputs.jsonl out/generations.jsonl
 
 ## Reproduce the weights
 
-On Kaggle, with **GPU T4 x2**: upload this folder (with `kit/data/`) as a private dataset, attach the model *Qwen 3 → transformers → 1.7b*, import [`notebooks/kaggle_train.ipynb`](notebooks/kaggle_train.ipynb), and choose Save & Run All. It starts with a smoke test. Set `RUN = "ablations"` in the first cell of a second copy to fill the ablation table. Interrupted runs can be continued in a new session.
+This is the setup used for the submission. On Kaggle, with **GPU T4 x2** and internet on: upload this folder (with `kit/data/`) as a private dataset, attach the model *Qwen 3 → transformers → 1.7b*, import [`notebooks/kaggle_train.ipynb`](notebooks/kaggle_train.ipynb), and choose Save & Run All. It starts with a smoke test. Set `PROFILE = "short"` in the first cell for the shorter run. Set `RUN = "ablations"` in the first cell of a second copy to fill the ablation table. Interrupted runs can be continued in a new session.
 
-On Google Colab with one GPU: import [`notebooks/colab_train.ipynb`](notebooks/colab_train.ipynb) and run all cells. Progress is saved to Google Drive, so after a disconnect the same cells continue from the last checkpoint.
+Alternative, on Google Colab with one GPU: import [`notebooks/colab_train.ipynb`](notebooks/colab_train.ipynb) and run all cells. Progress is saved to Google Drive, so after a disconnect the same cells continue from the last checkpoint.
 
 On any GPU machine:
 
@@ -50,7 +50,7 @@ python pipeline.py --steps baseline,stage1,self,stage2,final
 python pipeline.py --steps ablations
 ```
 
-There are two profiles. `full` is the default. `--profile short` uses 12,000 stage 1 examples and 2,500 practice puzzles, for a single free T4. Both use the same code, learning rates and an effective batch of 32 on one or two GPUs. `logs/final_weights.json` records which profile produced the weights. The table below shows `full`.
+There are two profiles. `full` is the default. `--profile short` uses 12,000 stage 1 examples and 2,500 practice puzzles, for a single free T4 or a run that must finish sooner. Both use the same code, learning rates and an effective batch of 32 on one or two GPUs. `logs/final_weights.json` records which profile produced the weights. The table below shows `full`.
 
 | Step | What it does | Data |
 |---|---|---|

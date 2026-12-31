@@ -43,7 +43,7 @@ TODO from `generations.jsonl`: accuracy by family and difficulty; share of outpu
 
 ## 4. Compute, data and models
 
-- Hardware and GPU hours: TODO from `logs/*/run_summary.json`.
+- Trained on Kaggle, GPU T4 x2 (`notebooks/kaggle_train.ipynb`). GPU hours: TODO from `logs/*/run_summary.json`.
 - Models: Qwen3-1.7B (Apache 2.0), 1.72B parameters. No other model produced training data.
 - Data: starter kit (14,000 rows used at most), generated puzzles (`data/generated/manifest.json`), and the model's own verified solutions.
 - Code was written with the help of Claude (Anthropic).
