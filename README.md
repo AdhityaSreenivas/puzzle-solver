@@ -1,8 +1,58 @@
+<div align="center">
+
 # Small Brain, Big Reasoning
 
-A puzzle-solving language model with 1.72B parameters, built for the Innov-AI-tion 2027 challenge (Epoch, IIT Hyderabad). It fine-tunes Qwen3-1.7B on programmatically verified puzzles so that it reasons through harder and unfamiliar puzzle types, not only the released ones.
+**A 1.72B-parameter language model that solves logic puzzles step by step, with no solvers, no code and no search at inference time.**
 
-> **Status:** the training run that produced our weights used the `deadline` profile (`notebooks/kaggle_train_deadline.ipynb`). Its logs and results are in [`logs/`](logs/). A last step, blending the trained weights with the original model, is still being tested; the final scores follow.
+Team Perfectionists, Jain University · Innov-AI-thon 2027 (Epoch, IIT Hyderabad), Round 1
+
+![Parameters](https://img.shields.io/badge/parameters-1.72B-7c3aed)
+![Base model](https://img.shields.io/badge/base-Qwen3--1.7B-f97316)
+![Python](https://img.shields.io/badge/python-3.11%2B-2563eb)
+![Trained on](https://img.shields.io/badge/trained%20on-Kaggle%20T4%20x2-14b8a6)
+
+[Demo video](media/demo.mp4) · [Results](#results) · [Run the solver](#run-the-solver) · [Reproduce the weights](#reproduce-the-weights) · [Technical report](report/REPORT.md)
+
+</div>
+
+## Demo
+
+[![Preview of the demo video](media/preview.gif)](media/demo.mp4)
+
+[**Watch the 3-minute demo**](media/demo.mp4) (1080p, with sound). It shows the model's own output on three puzzles, the results, and where the model fails. If the player does not load, use the download button on that page.
+
+## Overview
+
+This project fine-tunes Qwen3-1.7B on puzzles whose answers are checked by a program. The aim is a model that reasons through harder and unfamiliar puzzle types, not only the released ones.
+
+```mermaid
+flowchart LR
+    A["Verified puzzles<br/>23 trained types"] --> B["Stage 1<br/>LoRA fine-tuning"]
+    B --> C["Self-improvement<br/>keep its correct solutions"]
+    C --> D["Stage 2<br/>lower learning rate"]
+    D --> E["Merge<br/>scale 0.8"]
+    E --> F["Voting<br/>4 to 16 samples"]
+    F --> G["ANSWER"]
+```
+
+## Results
+
+Scores on our local test set of 660 puzzles: 240 seen, 240 harder and 180 of types never used in training. The objective is the organisers' formula, seen<sup>0.3</sup> × harder<sup>0.3</sup> × unseen<sup>0.4</sup>.
+
+| Model | Objective | Seen | Harder | Unseen |
+|---|---:|---:|---:|---:|
+| Untrained Qwen3-1.7B, one answer | 0.346 | 0.354 | 0.279 | **0.400** |
+| Stage 1, one answer | 0.395 | 0.554 | **0.650** | 0.211 |
+| Stage 2 (scale 0.8), one answer | 0.409 | **0.608** | 0.621 | 0.222 |
+| **Final: stage 2 with voting** | **0.468** | 0.596 | **0.650** | 0.306 |
+
+How to read these numbers:
+
+- **Unseen types got worse.** Training lifts seen and harder puzzles but lowers unseen accuracy from 0.400 to 0.306, even with voting. On unfamiliar types the model can repeat itself until it runs out of tokens.
+- **The first and last rows are not like for like.** The untrained model was scored without voting.
+- **This is our own test set.** The harder and unseen puzzles come from our generators, so hidden-test scores may differ. The merge scale was also chosen on this set. One standard error is about 3 points per split.
+
+Sources: [`logs/summary.csv`](logs/summary.csv) and [`logs/results/`](logs/results/). The [report](report/REPORT.md) has the full error analysis.
 
 ## Approach
 
@@ -11,7 +61,7 @@ The organisers' baseline shows the difficulty: fine-tuning on the released data 
 1. **Bounded-frontier solutions.** For ordering and matching puzzles, the generator's solver reads the clues in the order that leaves the fewest possibilities, and carries every arrangement that still fits. Its record of that search is the worked solution. Puzzles that need too many open cases are rejected, so every solution is short enough for a small model to write out. ([`puzzlegen/slots.py`](puzzlegen/slots.py))
 2. **Breadth.** 15 puzzle types that are not in the released data (truth-tellers, syllogisms, state tracking, sets, counting and others) teach general moves: case analysis, elimination, keeping state. The 8 released families are extended to difficulty 4–5.
 3. **Verified self-improvement.** The fine-tuned model attempts fresh puzzles several times. Its correct solutions, shortest first, become the second stage's training data. The generator's own solution is used where the model never succeeds. ([`self_improve.py`](self_improve.py))
-4. **Controlled forgetting.** The second-stage adapter is merged at a scale of 0.6, 0.8 or 1.0, chosen on a local test set that includes six puzzle types never used in training. ([`merge.py`](merge.py))
+4. **Controlled forgetting.** The second-stage adapter is merged at a reduced scale, chosen on a local test set that includes six puzzle types never used in training. The submitted weights use 0.8. ([`merge.py`](merge.py))
 
 At inference, `solve.py` samples 4 solutions per puzzle and adds more (up to 16) only where the answers disagree. The most common generated `ANSWER:` line wins. The question text is only ever placed in the prompt.
 
@@ -35,7 +85,13 @@ python solve.py --input test_inputs.jsonl --output-dir out/ --weights-dir weight
 python validate.py out/predictions.csv test_inputs.jsonl out/generations.jsonl
 ```
 
-`weights/base/` holds the merged model. Outputs are `predictions.csv`, `generations.jsonl` and `run_info.json`. No new work starts if it would run past 100 minutes, and valid files are written after every round. For a fast greedy run, add `--rounds 1 --temperature 0`.
+`weights/base/` holds the merged model. The weights are not stored in this repository. `python -c "from solve import sha256; print(sha256('weights/base/model.safetensors'))"` should print the SHA-256 in [`logs/final_weights.json`](logs/final_weights.json):
+
+```text
+a4509244b3ee8e2bdb02e13b7bd4e4cd3a06c4809ef7b07d2fdf12bc26ea4401
+```
+
+Outputs are `predictions.csv`, `generations.jsonl` and `run_info.json`. No new work starts if it would run past 100 minutes, and valid files are written after every round. For a fast greedy run, add `--rounds 1 --temperature 0`.
 
 ## Reproduce the weights
 
@@ -76,16 +132,26 @@ The local test set has the hidden test's structure: *seen* (kit dev puzzles), *h
 | `solve.py` | Inference for the final run |
 | `train_sft.py`, `merge.py`, `self_improve.py`, `pipeline.py` | Training |
 | `build_data.py`, `puzzlegen/` | Data generation: 29 puzzle families |
-| `blend.py`, `choose_blend.py` | Blending the trained weights with the original model |
+| `blend.py`, `choose_blend.py` | Optional experiment: blending the trained weights with the original model (not used in the weights logged here) |
 | `evaluate.py`, `validate.py` | The organisers' scorer and validator, unchanged |
 | `error_analysis.py`, `logs/` | Logs and results of the training run, and the script behind the report's error analysis |
 | `configs/`, `notebooks/` | Hyperparameters, Kaggle and Colab notebooks |
 | `tests/` | `python -m pytest` (about 1 minute, no GPU) |
 | `report/` | Technical report |
+| `media/` | Demo video and its preview |
 
-## Sources
+## Team
+
+**Team Perfectionists**, Jain University
+
+| Member | Role | GitHub |
+|---|---|---|
+| Adhitya Sreenivas S | Team leader; model, data and training | [@AdhityaSreenivas](https://github.com/AdhityaSreenivas) |
+| Alshadh S | Demo video and project documentation | [@alshadnjr](https://github.com/alshadnjr) |
+
+## Sources and disclosure
 
 - Base model: [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B) (Apache 2.0).
 - Data: the competition's starter kit, and puzzles generated by this repository. No other dataset or external model output is used for training.
 - `evaluate.py` and `validate.py` are the starter kit's files. `solve.py` and `train_sft.py` were developed from the kit's versions.
-- The code was written with the help of Claude (Anthropic).
+- The code, this README and the demo video were made with the help of Claude (Anthropic). The video's narration is a synthetic voice (Kokoro).
