@@ -1,4 +1,6 @@
-# Technical report
+# Small Brain, Big Reasoning: technical report
+
+Team Perfectionists, Jain University (Adhitya Sreenivas S, Alshadh S)
 
 ## 1. Approach
 

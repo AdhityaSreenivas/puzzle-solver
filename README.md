@@ -19,7 +19,7 @@ Team Perfectionists, Jain University · Innov-AI-thon 2027 (Epoch, IIT Hyderabad
 
 [![Preview of the demo video](media/preview.gif)](media/demo.mp4)
 
-[**Watch the 3-minute demo**](media/demo.mp4) (1080p, with sound). It shows the model's own output on three puzzles, the results, and where the model fails. If the player does not load, use the download button on that page. The video was made before the final blending step, so it shows the 0.468 model; the submitted model scores 0.506 (see [Results](#results)).
+[**Watch the 3-minute demo**](media/demo.mp4) (1080p, with sound). It shows the model's own output on three puzzles, the results, and where the model fails. If the player does not load, use the download button on that page. The scores in it are for the submitted model. The solved puzzles are real output from the trained model before the final blending step, as the video says.
 
 ## Overview
 
@@ -142,7 +142,7 @@ The local test set has the hidden test's structure: *seen* (kit dev puzzles), *h
 | `error_analysis.py`, `logs/` | Logs and results of the training run, and the script behind the report's error analysis |
 | `configs/`, `notebooks/` | Hyperparameters, Kaggle and Colab notebooks |
 | `tests/` | `python -m pytest` (about 1 minute, no GPU) |
-| `report/` | Technical report |
+| `report/` | Technical report, as Markdown and [PDF](report/REPORT.pdf) |
 | `media/` | Demo video and its preview |
 
 ## Team
